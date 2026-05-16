@@ -608,7 +608,7 @@ class DiskPage(QWidget):
                         self._on_next(raw_disk, None, None, wipe=True, new_parts=False)
             else:
                 disk_root = f'/dev/{children[prow]["name"]}'
-                disk_efi_part = efi.get_efi_part(row)
+                disk_efi_part = efi.get_efi_part(dev['name'])
                 self._on_next(raw_disk, disk_root, disk_efi_part, wipe=False, new_parts=False)
         else:
             reply = QMessageBox.question(
@@ -1222,24 +1222,6 @@ def _size_to_gb(size_str: str) -> float:
     elif size_str.endswith('T'):
         return float(size_str[:-1]) * 1024
     raise ValueError(f'无法识别的磁盘大小单位: {size_str}')
-
-
-def _parse_size_gib(size_str: str) -> float:
-    """把 lsblk 的大小字符串（如 '512M', '31.5G', '1T'）转成 GiB"""
-    size_str = size_str.strip()
-    try:
-        if size_str.endswith('T'):
-            return float(size_str[:-1]) * 1000 * 1000 / 1024 / 1024
-        elif size_str.endswith('G'):
-            return float(size_str[:-1]) * 1000 / 1024
-        elif size_str.endswith('M'):
-            return float(size_str[:-1]) / 1024
-        elif size_str.endswith('K'):
-            return float(size_str[:-1]) / 1024 / 1024
-    except ValueError:
-        pass
-    return 0.0
-
 
 
 def main() -> None:

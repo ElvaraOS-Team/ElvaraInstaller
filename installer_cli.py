@@ -114,7 +114,7 @@ def main():
 
     # 预先获取已存在的 EFI 分区
     if boot_mode != 'boot':
-        disk_efi = efi.get_efi_part(idx)
+        disk_efi = efi.get_efi_part(selected_dev['name'])
 
     if children:
         # 磁盘已有分区，让用户选择操作
@@ -312,7 +312,7 @@ def main_tty():
 
     # Pre-fetch existing EFI partition
     if boot_mode != 'boot':
-        disk_efi = efi.get_efi_part(idx)
+        disk_efi = efi.get_efi_part(selected_dev['name'])
 
     if children:
         # Disk has existing partitions
