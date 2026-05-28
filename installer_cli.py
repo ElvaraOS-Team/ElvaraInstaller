@@ -253,7 +253,7 @@ def main():
     system.arch_chroot('/mnt', ['systemctl', 'enable', 'NetworkManager'])
 
     _step('重建 initramfs...')
-    system.arch_chroot('/mnt', ['mkinitcpio', '-P'])
+    system.regenerate_initramfs('/mnt')
 
     # 安装 GRUB，BIOS 和 UEFI 参数不同
     _step('安装引导程序（GRUB）...')
@@ -451,7 +451,7 @@ def main_tty():
     system.arch_chroot('/mnt', ['systemctl', 'enable', 'NetworkManager'])
 
     _t_step('Rebuilding initramfs...')
-    system.arch_chroot('/mnt', ['mkinitcpio', '-P'])
+    system.regenerate_initramfs('/mnt')
 
     # Install GRUB, different targets for BIOS and UEFI
     _t_step('Installing bootloader (GRUB)...')

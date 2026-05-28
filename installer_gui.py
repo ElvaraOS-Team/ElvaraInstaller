@@ -313,7 +313,7 @@ class InstallWorker(QObject):
             system.arch_chroot('/mnt', ['systemctl', 'enable', 'NetworkManager'])
 
             # 所有配置写完后重建 initramfs
-            system.arch_chroot('/mnt', ['mkinitcpio', '-P'])
+            system.regenerate_initramfs('/mnt')
 
             # 步骤 4：定制脚本（由 custom.py 内部处理）
             self.step.emit(4, INSTALL_STEPS[4][0])
