@@ -36,7 +36,7 @@ class CustomInstaller:
         """在主线程中调用，用于需要 GUI 交互的预处理（如桌面环境选择）。"""
         self._desktop_env = self._pick_desktop()
 
-    def run(self, mount_point: str) -> None:
+    def run(self, mount_point: str, user_password: str = '') -> None:
         desktop_env = getattr(self, '_desktop_env', None) or self._pick_desktop()
 
         shorin_src = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'shorin-arch-setup')
@@ -48,6 +48,7 @@ class CustomInstaller:
 
         config = {
             'desktop_env': desktop_env,
+            'user_password': user_password,
             'optional_modules': ['gpu', 'grub', 'apps'],
             'mirror': 'cn',
             'grub_theme': '1CyberGRUB-2077',

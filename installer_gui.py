@@ -318,7 +318,7 @@ class InstallWorker(QObject):
             # 步骤 4：定制脚本（由 custom.py 内部处理）
             self.step.emit(4, INSTALL_STEPS[4][0])
             custom = self._custom if self._custom is not None else _load_custom()
-            custom.run('/mnt')
+            custom.run('/mnt', user_password=kw['userpwd'])
 
             # 步骤 5：引导
             self.step.emit(5, INSTALL_STEPS[5][0])

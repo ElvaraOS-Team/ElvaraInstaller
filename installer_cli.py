@@ -269,7 +269,7 @@ def main():
     custom = _load_custom()
     if hasattr(custom, 'pre_run'):
         custom.pre_run()
-    custom.run('/mnt')
+    custom.run('/mnt', user_password=userpwd)
 
     _step('卸载文件系统...')
     system.umount_all()
@@ -467,7 +467,7 @@ def main_tty():
     custom = _load_custom()
     if hasattr(custom, 'pre_run'):
         custom.pre_run()
-    custom.run('/mnt')
+    custom.run('/mnt', user_password=userpwd)
 
     _t_step('Unmounting filesystems...')
     system.umount_all()
