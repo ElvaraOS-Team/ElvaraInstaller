@@ -27,7 +27,7 @@ systemctl enable earlyoom
 systemctl enable NetworkManager
 systemctl enable bluetooth
 
-git clone https://github.com/EveGlowLuna/ElvaraOS.git ElvaraCustom
+git clone https://github.com/ElvaraOS-Team/ElvaraOS.git ElvaraCustom
 cd ElvaraCustom/airootfs
 cp etc/default/* /etc/default/
 cp etc/profile.d/fcitx5.sh /etc/profile.d/
@@ -54,7 +54,7 @@ if ! command -v dotnet >/dev/null 2>&1; then
 fi
 temp_tools_dir=$(mktemp -d)
 cd "$temp_tools_dir"
-git clone --depth 1 https://github.com/EveGlowLuna/ElvaraOS-Toolbox.git || { echo "clone ElvaraOS-Toolbox failed"; exit 1; }
+git clone --depth 1 https://github.com/ElvaraOS-Team/ElvaraOS-Toolbox.git || { echo "clone ElvaraOS-Toolbox failed"; exit 1; }
 cd ElvaraOS-Toolbox
 dotnet publish ElvaraOSTools/ElvaraOSTools.csproj -c Release -r linux-x64 --self-contained true -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true -p:PublishReadyToRun=true -p:PublishTrimmed=true -o publish || { echo "dotnet publish 失败"; exit 1; }
 cp publish/ElvaraOSTools /usr/local/bin/ElvaraOSTools

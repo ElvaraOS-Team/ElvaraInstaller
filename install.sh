@@ -20,9 +20,9 @@ if ! command -v python3 &> /dev/null; then
     exit 1
 fi
 
-REPO_URL="https://github.com/EveGlowLuna/ElvaraInstaller.git"
+REPO_URL="https://github.com/ElvaraOS-Team/ElvaraInstaller.git"
 BRANCH="main"
-TAR_URL="https://github.com/EveGlowLuna/ElvaraInstaller/archive/refs/heads/${BRANCH}.tar.gz"
+TAR_URL="https://github.com/ElvaraOS-Team/ElvaraInstaller/archive/refs/heads/${BRANCH}.tar.gz"
 
 TEMP_DIR=$(mktemp -d)
 cd "$TEMP_DIR"
