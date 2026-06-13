@@ -1,4 +1,5 @@
 from installer import disk, system, efi
+from installer.util import check_network, ensure_tools
 import shutil
 import importlib.util
 import subprocess
@@ -55,7 +56,7 @@ def _header(title: str):
     w = 60
     print(Style.CYAN + '╔' + '═' * (w - 2) + '╗' + Style.RESET)
     print(Style.CYAN + '║' + ' ' * (w - 2) + '║' + Style.RESET)
-    print(Style.CYAN + '║' + Style.BOLD + Style.GREEN + title.center(w - 2) + Style.RESET + Style.CYAN + '║' + Style.RESET)
+    print(Style.CYAN + '║' + Style.BOLD + Style.GREEN + title.center(w - 6) + Style.RESET + Style.CYAN + '║' + Style.RESET)
     print(Style.CYAN + '║' + ' ' * (w - 2) + '║' + Style.RESET)
     print(Style.CYAN + '╚' + '═' * (w - 2) + '╝' + Style.RESET)
 
@@ -82,6 +83,8 @@ def _t_ask(t):  return input(f'  ? {t} ')
 
 # 图形终端安装入口，界面为中文
 def main():
+    ensure_tools()
+    check_network(allow_skip=True)
     _header('Elvara 安装程序')
 
     boot_mode = efi.get_boot_mode()
@@ -280,6 +283,8 @@ def main():
 
 # TTY 安装入口，界面为英文（TTY 不支持中文字体）
 def main_tty():
+    ensure_tools()
+    check_network(allow_skip=True)
     _t_header('Elvara Installer')
 
     boot_mode = efi.get_boot_mode()
@@ -475,9 +480,11 @@ def main_tty():
     _t_header('Installation Complete')
     _t_info('You may now reboot.')
 
-
-if __name__ == '__main__':
+def _choose_main():
     if system.is_linux_tty_or_non_desktop():
         main_tty()
     else:
         main()
+
+if __name__ == '__main__':
+    _choose_main()

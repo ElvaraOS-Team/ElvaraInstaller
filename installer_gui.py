@@ -2,20 +2,22 @@
 import os
 import sys
 import socket
+import subprocess
 
-from PySide6.QtCore import Qt, QThread, Signal, QObject, QSize
+from PySide6.QtCore import Qt, QThread, Signal, QObject, QSize, QTimer
 from PySide6.QtGui import QPixmap
 from PySide6.QtWidgets import (
     QApplication, QWidget, QMainWindow, QStackedWidget,
     QVBoxLayout, QHBoxLayout, QLabel, QPushButton,
     QListWidget, QListWidgetItem, QLineEdit, QComboBox,
     QCheckBox, QFormLayout, QTextEdit, QProgressBar,
-    QMessageBox, QSizePolicy,
+    QMessageBox, QSizePolicy, QDialog,
     QFrame,
 )
 
 from installer import disk, system, efi
 from installer.log import setup_gui_logging
+from installer.util import check_network, ensure_tools
 import importlib.util
 import sys
 import os
@@ -1056,6 +1058,144 @@ class DonePage(QWidget):
 
 
 
+class NetworkCheckDialog(QDialog):
+    def __init__(self, parent=None):
+        super().__init__(parent)
+        self.setWindowTitle('网络环境检测')
+        self.setModal(True)
+        self.setMinimumWidth(420)
+        self._results = {}
+
+        root = QVBoxLayout(self)
+        root.setSpacing(16)
+        root.setContentsMargins(32, 24, 32, 24)
+
+        title = QLabel('检测网络环境')
+        title.setStyleSheet('font-size: 18px; font-weight: bold;')
+        title.setAlignment(Qt.AlignmentFlag.AlignHCenter)
+        root.addWidget(title)
+
+        self._items = {}
+        checks = [
+            ('ping',     '网络连接'),
+            ('github',   'GitHub 访问'),
+            ('raw',      'raw.githubusercontent.com 访问'),
+        ]
+        for key, label in checks:
+            row = QHBoxLayout()
+            status = QLabel('⏳ 检测中...')
+            status.setStyleSheet('color: #888;')
+            name = QLabel(label)
+            name.setStyleSheet('font-size: 14px;')
+            row.addWidget(name)
+            row.addStretch()
+            row.addWidget(status)
+            self._items[key] = status
+            root.addLayout(row)
+
+        root.addStretch()
+
+        self._btn_row = QHBoxLayout()
+        self._retry_btn = QPushButton('重新检测')
+        self._retry_btn.setObjectName('nav_secondary')
+        self._retry_btn.clicked.connect(self._run_checks)
+        self._retry_btn.setVisible(False)
+
+        self._continue_btn = QPushButton('继续安装')
+        self._continue_btn.setObjectName('nav')
+        self._continue_btn.clicked.connect(self.accept)
+        self._continue_btn.setVisible(False)
+        self._continue_btn.setEnabled(False)
+
+        self._quit_btn = QPushButton('退出')
+        self._quit_btn.setObjectName('danger')
+        self._quit_btn.clicked.connect(self.reject)
+
+        self._btn_row.addWidget(self._quit_btn)
+        self._btn_row.addStretch()
+        self._btn_row.addWidget(self._retry_btn)
+        self._btn_row.addWidget(self._continue_btn)
+        root.addLayout(self._btn_row)
+
+        QTimer.singleShot(100, self._run_checks)
+
+    def _set_status(self, key: str, ok: bool, msg: str = ''):
+        if ok:
+            self._items[key].setText(f'✅ {msg}' if msg else '✅ 正常')
+            self._items[key].setStyleSheet('color: #30a046;')
+        else:
+            self._items[key].setText(f'❌ {msg}' if msg else '❌ 失败')
+            self._items[key].setStyleSheet('color: #d32f2f;')
+
+    def _run_checks(self):
+        self._retry_btn.setVisible(False)
+        self._continue_btn.setVisible(False)
+        self._quit_btn.setVisible(True)
+        for s in self._items.values():
+            s.setText('⏳ 检测中...')
+            s.setStyleSheet('color: #888;')
+
+        QApplication.processEvents()
+
+        # 1. ping
+        ping_ok = False
+        for host in ('8.8.8.8', '1.1.1.1'):
+            try:
+                subprocess.run(['ping', '-c', '1', '-W', '3', host], capture_output=True, check=True, timeout=5)
+                ping_ok = True
+                break
+            except Exception:
+                continue
+        self._set_status('ping', ping_ok, '已连接' if ping_ok else '未连接')
+        if not ping_ok:
+            self._items['ping'].setText('❌ 未连接')
+            self._show_buttons(no_continue=True)
+            return
+        QApplication.processEvents()
+
+        # 2. github
+        github_ok = False
+        try:
+            r = subprocess.run(
+                ['curl', '-s', '--connect-timeout', '5', '-o', '/dev/null', '-w', '%{http_code}',
+                 'https://github.com'],
+                capture_output=True, text=True, timeout=7,
+            )
+            github_ok = r.stdout.strip() == '200'
+        except Exception:
+            pass
+        self._set_status('github', github_ok)
+        QApplication.processEvents()
+
+        # 3. raw.githubusercontent
+        raw_ok = False
+        try:
+            r = subprocess.run(
+                ['curl', '-s', '--connect-timeout', '5', '-o', '/dev/null', '-w', '%{http_code}',
+                 'https://raw.githubusercontent.com'],
+                capture_output=True, text=True, timeout=7,
+            )
+            raw_ok = r.stdout.strip() == '200'
+        except Exception:
+            pass
+        self._set_status('raw', raw_ok)
+        QApplication.processEvents()
+
+        all_ok = ping_ok and github_ok and raw_ok
+        self._show_buttons(all_ok=all_ok)
+
+    def _show_buttons(self, all_ok: bool = False, no_continue: bool = False):
+        self._retry_btn.setVisible(True)
+        self._quit_btn.setVisible(True)
+
+        if no_continue:
+            self._continue_btn.setVisible(False)
+        else:
+            self._continue_btn.setVisible(True)
+            self._continue_btn.setEnabled(all_ok)
+            self._continue_btn.setText('继续安装' if all_ok else '忽略警告，继续安装')
+
+
 class InstallerWindow(QMainWindow):
     def __init__(self):
         super().__init__()
@@ -1095,7 +1235,9 @@ class InstallerWindow(QMainWindow):
     def _go_user(self):         self._stack.setCurrentWidget(self._user_pg)
 
     def _go_disk(self):
-        self._stack.setCurrentWidget(self._disk_pg)
+        dialog = NetworkCheckDialog(self)
+        if dialog.exec() == QDialog.DialogCode.Accepted:
+            self._stack.setCurrentWidget(self._disk_pg)
 
     def _go_part_or_disk(self):
         """SystemPage 的上一步：需要选大小时回到 PartSizePage，否则回到 DiskPage"""
@@ -1228,6 +1370,8 @@ def main() -> None:
     if os.getuid() != 0:
         print('安装程序需要 root 权限运行', file=sys.stderr)
         sys.exit(1)
+
+    ensure_tools()
 
     os.environ.setdefault('QT_QPA_PLATFORMTHEME', 'gtk3')
     os.environ['DBUS_SESSION_BUS_ADDRESS'] = 'disabled:'
