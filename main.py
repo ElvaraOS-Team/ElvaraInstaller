@@ -26,7 +26,7 @@ def main() -> None:
     _reexec_as_root()
 
     if '--cli' in sys.argv or base_system.is_linux_tty_or_non_desktop():
-        from installer_cli import main as cli_main
+        from installer_cli import _choose_main as cli_main
         cli_main()
     else:
         from installer_gui import main as gui_main
