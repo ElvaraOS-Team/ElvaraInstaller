@@ -22,14 +22,14 @@ fi
 
 # 网络环境检测
 _network_check() {
-    echo -e "${CYAN}检查网络连接...${NC}"
+    echo -e "${CYAN}Checking network connection...${NC}"
     if ! ping -c 1 -W 3 8.8.8.8 &> /dev/null && ! ping -c 1 -W 3 1.1.1.1 &> /dev/null; then
-        echo -e "${RED}Error: 网络未连接。请先联网再运行安装程序。${NC}"
+        echo -e "${RED}Error: No network connection. Please connect to the internet first.${NC}"
         exit 1
     fi
-    echo -e "${GREEN}网络已连接。${NC}"
+    echo -e "${GREEN}Network connected.${NC}"
 
-    echo -e "${CYAN}检查 GitHub 连通性...${NC}"
+    echo -e "${CYAN}Checking GitHub connectivity...${NC}"
     GITHUB_OK=false
     RAW_OK=false
     if curl -s --connect-timeout 5 -o /dev/null -w "%{http_code}" "https://github.com" | grep -q 200; then
@@ -40,13 +40,13 @@ _network_check() {
     fi
 
     if [ "$GITHUB_OK" = false ] || [ "$RAW_OK" = false ]; then
-        echo -e "${YELLOW}警告: GitHub 或 raw.githubusercontent.com 无法访问。${NC}"
-        echo -e "${YELLOW}  GitHub: $([ "$GITHUB_OK" = true ] && echo '可访问' || echo '不可访问')${NC}"
-        echo -e "${YELLOW}  raw.githubusercontent.com: $([ "$RAW_OK" = true ] && echo '可访问' || echo '不可访问')${NC}"
-        echo -n -e "${YELLOW}是否仍要继续安装？(y/N) ${NC}"
+        echo -e "${YELLOW}Warning: GitHub or raw.githubusercontent.com is unreachable.${NC}"
+        echo -e "${YELLOW}  GitHub: $([ "$GITHUB_OK" = true ] && echo 'reachable' || echo 'unreachable')${NC}"
+        echo -e "${YELLOW}  raw.githubusercontent.com: $([ "$RAW_OK" = true ] && echo 'reachable' || echo 'unreachable')${NC}"
+        echo -n -e "${YELLOW}Continue installation anyway? (y/N) ${NC}"
         read -r ans
         if [ "$ans" != "y" ] && [ "$ans" != "Y" ]; then
-            echo -e "${RED}安装已取消。${NC}"
+            echo -e "${RED}Installation cancelled.${NC}"
             exit 1
         fi
     fi
@@ -55,7 +55,7 @@ _network_check() {
 _network_check
 
 REPO_URL="https://github.com/ElvaraOS-Team/ElvaraInstaller.git"
-BRANCH="main"
+BRANCH="dev_cusotm"
 TAR_URL="https://github.com/ElvaraOS-Team/ElvaraInstaller/archive/refs/heads/${BRANCH}.tar.gz"
 
 # 检查必要工具，缺失则通过 pacman 安装
@@ -66,11 +66,11 @@ for _cmd in python3 git curl tar; do
     fi
 done
 if [ -n "$_missing" ]; then
-    echo -e "${YELLOW}缺失以下工具:${_missing}，尝试安装...${NC}"
+    echo -e "${YELLOW}Missing tools:${_missing}, attempting to install...${NC}"
     if command -v pacman &> /dev/null; then
-        pacman -Sy --noconfirm $_missing || { echo -e "${RED}安装失败，请手动安装缺失工具后重试。${NC}"; exit 1; }
+        pacman -Sy --noconfirm $_missing || { echo -e "${RED}Installation failed, please install missing tools manually and retry.${NC}"; exit 1; }
     else
-        echo -e "${RED}pacman 不可用，请手动安装缺失工具后重试。${NC}"
+        echo -e "${RED}pacman not available, please install missing tools manually and retry.${NC}"
         exit 1
     fi
 fi
@@ -91,7 +91,7 @@ cd repo
 echo -e "${GREEN}Starting installer...${NC}"
 python3 main.py
 
-# 5. 清理
+# 清理
 cd /
 rm -rf "$TEMP_DIR"
 
