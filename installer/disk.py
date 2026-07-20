@@ -51,11 +51,6 @@ def get_disk_data() -> dict:
     return data
 
 
-def get_disk_children(selected_disk_index: int) -> list:
-    disks = get_disk_data()
-    return disks['blockdevices'][selected_disk_index].get('children', [])
-
-
 def mount_disk(root: str, efi: str | None) -> None:
     _run(['sudo', 'mount', root, '/mnt'])
     if efi is not None:

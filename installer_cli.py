@@ -1,4 +1,5 @@
 from installer import disk, system, efi
+from installer.util import check_network, ensure_tools
 import shutil
 import importlib.util
 import subprocess
@@ -55,7 +56,7 @@ def _header(title: str):
     w = 60
     print(Style.CYAN + '╔' + '═' * (w - 2) + '╗' + Style.RESET)
     print(Style.CYAN + '║' + ' ' * (w - 2) + '║' + Style.RESET)
-    print(Style.CYAN + '║' + Style.BOLD + Style.GREEN + title.center(w - 2) + Style.RESET + Style.CYAN + '║' + Style.RESET)
+    print(Style.CYAN + '║' + Style.BOLD + Style.GREEN + title.center(w - 6) + Style.RESET + Style.CYAN + '║' + Style.RESET)
     print(Style.CYAN + '║' + ' ' * (w - 2) + '║' + Style.RESET)
     print(Style.CYAN + '╚' + '═' * (w - 2) + '╝' + Style.RESET)
 
@@ -82,6 +83,8 @@ def _t_ask(t):  return input(f'  ? {t} ')
 
 # 图形终端安装入口，界面为中文
 def main():
+    ensure_tools()
+    check_network(allow_skip=True)
     _header('Elvara 安装程序')
 
     boot_mode = efi.get_boot_mode()
@@ -114,7 +117,7 @@ def main():
 
     # 预先获取已存在的 EFI 分区
     if boot_mode != 'boot':
-        disk_efi = efi.get_efi_part(idx)
+        disk_efi = efi.get_efi_part(selected_dev['name'])
 
     if children:
         # 磁盘已有分区，让用户选择操作
@@ -253,7 +256,7 @@ def main():
     system.arch_chroot('/mnt', ['systemctl', 'enable', 'NetworkManager'])
 
     _step('重建 initramfs...')
-    system.arch_chroot('/mnt', ['mkinitcpio', '-P'])
+    system.regenerate_initramfs('/mnt')
 
     # 安装 GRUB，BIOS 和 UEFI 参数不同
     _step('安装引导程序（GRUB）...')
@@ -269,7 +272,7 @@ def main():
     custom = _load_custom()
     if hasattr(custom, 'pre_run'):
         custom.pre_run()
-    custom.run('/mnt')
+    custom.run('/mnt', user_password=userpwd)
 
     _step('卸载文件系统...')
     system.umount_all()
@@ -280,6 +283,8 @@ def main():
 
 # TTY 安装入口，界面为英文（TTY 不支持中文字体）
 def main_tty():
+    ensure_tools()
+    check_network(allow_skip=True)
     _t_header('Elvara Installer')
 
     boot_mode = efi.get_boot_mode()
@@ -312,7 +317,7 @@ def main_tty():
 
     # Pre-fetch existing EFI partition
     if boot_mode != 'boot':
-        disk_efi = efi.get_efi_part(idx)
+        disk_efi = efi.get_efi_part(selected_dev['name'])
 
     if children:
         # Disk has existing partitions
@@ -451,7 +456,7 @@ def main_tty():
     system.arch_chroot('/mnt', ['systemctl', 'enable', 'NetworkManager'])
 
     _t_step('Rebuilding initramfs...')
-    system.arch_chroot('/mnt', ['mkinitcpio', '-P'])
+    system.regenerate_initramfs('/mnt')
 
     # Install GRUB, different targets for BIOS and UEFI
     _t_step('Installing bootloader (GRUB)...')
@@ -467,7 +472,7 @@ def main_tty():
     custom = _load_custom()
     if hasattr(custom, 'pre_run'):
         custom.pre_run()
-    custom.run('/mnt')
+    custom.run('/mnt', user_password=userpwd)
 
     _t_step('Unmounting filesystems...')
     system.umount_all()
@@ -475,9 +480,11 @@ def main_tty():
     _t_header('Installation Complete')
     _t_info('You may now reboot.')
 
-
-if __name__ == '__main__':
+def _choose_main():
     if system.is_linux_tty_or_non_desktop():
         main_tty()
     else:
         main()
+
+if __name__ == '__main__':
+    _choose_main()

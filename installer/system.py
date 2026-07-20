@@ -261,6 +261,20 @@ def arch_chroot(mount_point: str, system: list[str], out: str = '', out_mode: st
         return None
 
 
+def regenerate_initramfs(mount_point: str) -> bool:
+    """重建 initramfs，失败时返回 False 而非抛异常。
+    
+    pacstrap 安装后立即运行 mkinitcpio -P 可能因 preset 未就绪而失败，
+    但后续的 shorin-arch-setup (pacman -Syu) 会触发内核钩子自动重建。
+    """
+    try:
+        arch_chroot(mount_point, ['mkinitcpio', '-P'])
+        return True
+    except subprocess.CalledProcessError:
+        _log('mkinitcpio -P 暂不可用（preset 可能未就绪），后续步骤将自动重建')
+        return False
+
+
 def create_user(mount_point: str, username: str) -> None:
     """创建普通用户并加入 wheel 组，使用 fish"""
     arch_chroot(mount_point, [
