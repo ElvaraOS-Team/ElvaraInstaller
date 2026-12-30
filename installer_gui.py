@@ -15,7 +15,7 @@ from PySide6.QtWidgets import (
     QFrame,
 )
 
-from installer import disk, system, efi
+from installer import disk, system, efi, pipeline
 from installer.log import setup_gui_logging
 from installer.util import check_network, ensure_tools
 import importlib.util
@@ -78,9 +78,9 @@ INSTALL_STEPS = [
     ('准备磁盘分区',       5),
     ('挂载文件系统',       5),
     ('安装基础系统',      20),
-    ('配置系统',          20),
-    ('复制系统定制内容',  15),
-    ('安装引导加载程序',  10),
+    ('配置系统与引导',          20),
+    ('安装桌面与驱动',  15),
+    ('验证启动文件',  10),
     ('完成',              25),
 ]
 
@@ -184,6 +184,11 @@ class InstallWorker(QObject):
         self._kwargs = kwargs
         self._custom = custom
 
+    def _progress(self, index):
+        if index < 6 and QThread.currentThread().isInterruptionRequested():
+            raise InterruptedError("已在安装阶段之间安全取消")
+        self.step.emit(index, INSTALL_STEPS[index][0])
+
     def run(self) -> None:
         import shutil
         setup_gui_logging(self.log.emit)
@@ -206,135 +211,15 @@ class InstallWorker(QObject):
 
             boot_mode = efi.get_boot_mode()
             
-            # 步骤 0：分区
-            self.step.emit(0, INSTALL_STEPS[0][0])
-            # 先尝试 umount，忽略失败（磁盘可能没挂载）
-            import subprocess as _sp
-            r = _sp.run(['sudo', 'umount', '-R', '/mnt'], capture_output=True)
-            if r.returncode != 0:
-                _sp.run(['sudo', 'umount', '-Rl', '/mnt'], capture_output=True)
-            
-            if wipe:
-                raw_disk = kw['raw_disk']
-                disk.create_label(raw_disk, boot_mode)
-                if boot_mode == 'boot':
-                    disk.create_part(raw_disk, 'primary', '1MiB', '100%', is_boot=True, part_num=1)
-                    system.udevadm_settle()
-                    disk_root = disk.get_partition_path(raw_disk, 1)
-                    disk_efi = None
-                    disk.create_filesystem(disk_root, 'ext4')
-                else:
-                    part_size_gib = kw.get('part_size_gib')
-                    end_size = '100%' if part_size_gib is None else f'{part_size_gib}GiB'
-                    disk.create_part(raw_disk, 'primary', '1MiB', '513MiB', fs_type='fat32')
-                    disk.create_part(raw_disk, 'primary', '513MiB', end_size)
-                    system.udevadm_settle()
-                    disk_efi  = disk.get_partition_path(raw_disk, 1)
-                    disk_root = disk.get_partition_path(raw_disk, 2)
-                    _sp.run(['sudo', 'parted', '-s', raw_disk, 'set', '1', 'esp', 'on'], check=True)
-                    disk.create_filesystem(disk_efi, 'fat')
-                    disk.create_filesystem(disk_root, 'ext4')
-            elif new_parts:
-                if boot_mode == 'boot':
-                    raise RuntimeError("在 BIOS 系统上，不支持在已有分区的磁盘上创建新分区。请选择清空磁盘。")
-                
-                raw_disk = kw['raw_disk']
-                part_size_gib = kw.get('part_size_gib')
-                last_end = disk.get_last_part_end(raw_disk)
-                efi_end  = f'{int(last_end.rstrip("MiB")) + 513}MiB' if last_end.endswith('MiB') else '513MiB'
-                
-                children_data = disk.get_disk_data()
-                raw_name  = raw_disk.replace('/dev/', '')
-                dev_info  = next((d for d in children_data['blockdevices'] if d['name'] == raw_name), None)
-                existing  = dev_info.get('children', []) if dev_info else []
-                efi_num   = len(existing) + 1
-                root_num  = efi_num + 1
-                end_size  = '100%' if part_size_gib is None else f'{part_size_gib}GiB'
-                
-                disk.create_part(raw_disk, 'primary', last_end, efi_end, fs_type='fat32')
-                disk.create_part(raw_disk, 'primary', efi_end, end_size)
-                _sp.run(['sudo', 'parted', '-s', raw_disk, 'set', str(efi_num), 'esp', 'on'], check=True)
-                system.udevadm_settle()
-                disk_efi  = disk.get_partition_path(raw_disk, efi_num)
-                disk_root = disk.get_partition_path(raw_disk, root_num)
-                disk.create_filesystem(disk_efi, 'fat')
-                disk.create_filesystem(disk_root, 'ext4')
-            elif disk_root:
-                if not disk_efi and boot_mode != 'boot':
-                    raise RuntimeError("在 UEFI 系统上，必须存在 EFI 分区。")
-                disk.create_filesystem(disk_root, 'ext4')
-            else:
-                # Fallback for empty disk without wipe flag
-                raw_disk = kw['raw_disk']
-                disk.create_label(raw_disk, boot_mode)
-                if boot_mode == 'boot':
-                    disk.create_part(raw_disk, 'primary', '1MiB', '100%', is_boot=True, part_num=1)
-                    system.udevadm_settle()
-                    disk_root = disk.get_partition_path(raw_disk, 1)
-                    disk_efi = None
-                    disk.create_filesystem(disk_root, 'ext4')
-                else:
-                    part_size_gib = kw.get('part_size_gib')
-                    end_size = '100%' if part_size_gib is None else f'{part_size_gib}GiB'
-                    disk.create_part(raw_disk, 'primary', '1MiB', '513MiB', fs_type='fat32')
-                    disk.create_part(raw_disk, 'primary', '513MiB', end_size)
-                    system.udevadm_settle()
-                    disk_efi  = disk.get_partition_path(raw_disk, 1)
-                    disk_root = disk.get_partition_path(raw_disk, 2)
-                    _sp.run(['sudo', 'parted', '-s', raw_disk, 'set', '1', 'esp', 'on'], check=True)
-                    disk.create_filesystem(disk_efi, 'fat')
-                    disk.create_filesystem(disk_root, 'ext4')
-
-            # 挂载
-            self.step.emit(1, INSTALL_STEPS[1][0])
-            disk.mount_disk(disk_root, disk_efi)
-
-            # 步骤 2：安装基础系统
-            self.step.emit(2, INSTALL_STEPS[2][0])
-            if kw.get('configure_mirrors', False):
-                system.configure_mirrors()
-            system.install_base('/mnt')
-            system.generate_fstab('/mnt')
-
-            # 步骤 3：配置系统
-            self.step.emit(3, INSTALL_STEPS[3][0])
-            system.write_file('/mnt', '/etc/locale.gen', 'zh_CN.UTF-8 UTF-8\n', 'a')
-            system.arch_chroot('/mnt', ['locale-gen'])
-            system.write_file('/mnt', '/etc/locale.conf', 'LANG=zh_CN.UTF-8\n')
-            system.arch_chroot('/mnt', ['ln', '-sf', f'/usr/share/zoneinfo/{timezone}', '/etc/localtime'])
-            system.write_file('/mnt', '/etc/hostname', f'{hostname}\n')
-            system.write_file('/mnt', '/etc/hosts',
-                f'127.0.0.1   localhost\n::1         localhost\n127.0.1.1   {hostname}.localdomain   {hostname}\n')
-            system.write_file('/mnt', '/etc/vconsole.conf', f'KEYMAP={kb_layout}\n')
-            # 创建用户
-            system.create_user('/mnt', username)
-            system.set_passwd('/mnt', username, userpwd)
-            system.set_passwd('/mnt', 'root', userpwd)
-            system.write_file('/mnt', '/etc/sudoers.d/wheel', '%wheel ALL=(ALL:ALL) ALL\n')
-            os.chmod('/mnt/etc/sudoers.d/wheel', 0o440)
-            system.arch_chroot('/mnt', ['systemctl', 'enable', 'NetworkManager'])
-
-            # 所有配置写完后重建 initramfs
-            system.regenerate_initramfs('/mnt')
-
-            # 步骤 4：定制脚本（由 custom.py 内部处理）
-            self.step.emit(4, INSTALL_STEPS[4][0])
-            custom = self._custom if self._custom is not None else _load_custom()
-            custom.run('/mnt', user_password=kw['userpwd'])
-
-            # 步骤 5：引导
-            self.step.emit(5, INSTALL_STEPS[5][0])
-            if boot_mode == 'boot':
-                system.arch_chroot('/mnt', ['grub-install', '--target=i386-pc', kw['raw_disk']])
-            else:
-                target = '--target=x86_64-efi' if boot_mode == 'uefi' else '--target=i386-efi'
-                system.arch_chroot('/mnt', ['grub-install', target, '--efi-directory=/boot', '--bootloader-id=GRUB'])
-            
-            system.arch_chroot('/mnt', ['grub-mkconfig', '-o', '/boot/grub/grub.cfg'])
-
-            system.umount_all()
-            self.step.emit(6, INSTALL_STEPS[6][0])
-            self.finished.emit(True, '')
+            warnings = pipeline.install(
+                root=disk_root, esp=disk_efi, device=kw['raw_disk'], mode=boot_mode,
+                wipe=wipe, add=new_parts, size=kw.get('part_size_gib'),
+                username=username, password=userpwd, hostname=hostname, timezone=timezone,
+                keyboard=kb_layout, mirrors=kw.get('configure_mirrors', False),
+                custom=self._custom or _load_custom(),
+                progress=self._progress,
+            )
+            self.finished.emit(True, '\n'.join(warnings))
 
         except Exception as e:
             import traceback
@@ -548,15 +433,13 @@ class DiskPage(QWidget):
             else:
                 # UEFI mode allows creating new partitions in unallocated space
                 try:
-                    total = _parse_size_gib(dev.get('size', '0G'))
-                    used  = sum(_parse_size_gib(c.get('size', '0G')) for c in children)
-                    unalloc = max(0.0, total - used)
+                    unalloc = disk.get_unallocated_gb("/dev/" + dev["name"])
                     self._unalloc_gib = unalloc
                 except Exception:
                     unalloc = 0.0
                     self._unalloc_gib = 0.0
                 
-                if unalloc >= 0.5:
+                if unalloc > 1:
                     self._part_list.addItem(f'  ＋ 在未分配空间新建分区 / 清空磁盘重装  （未分配 {unalloc:.1f} GiB）')
                 else:
                     self._part_list.addItem('  ＋ 清空磁盘重装')
@@ -586,7 +469,7 @@ class DiskPage(QWidget):
                 return
             if prow == len(children):
                 # 最后一项：新建分区或清盘
-                if self._unalloc_gib >= 0.5:
+                if self._unalloc_gib > 1:
                     # 有未分配空间，让用户二选一
                     reply = QMessageBox.question(
                         self, '选择安装方式',
@@ -689,7 +572,7 @@ class PartSizePage(QWidget):
             return
         # 换算：用户输入 GB，转 GiB，超出可用则用 100%
         gib = val * 1000 / 1024
-        available = self._disk_size_gib - 0.5  # 减去 EFI 的 513MiB
+        available = self._disk_size_gib - 1.01  # EFI 与对齐空间
         self._on_next(None if gib >= available else gib)
 
     def get_part_size_gib(self) -> float | None:
@@ -1258,7 +1141,7 @@ class InstallerWindow(QMainWindow):
             raw_name  = raw_disk.replace('/dev/', '')
             dev_info  = next((d for d in disk_data['blockdevices'] if d['name'] == raw_name), None)
             if dev_info:
-                self._part_pg.set_disk_size(dev_info['size'])
+                self._part_pg.set_disk_size(f'{disk.get_unallocated_gb(raw_disk)}G' if new_parts else dev_info['size'])
             self._stack.setCurrentWidget(self._part_pg)
         else:
             self._stack.setCurrentWidget(self._sys_pg)
@@ -1304,14 +1187,20 @@ class InstallerWindow(QMainWindow):
             configure_mirrors = sys_cfg['configure_mirrors'],
         )
 
+        custom = _load_custom()
+        if hasattr(custom, 'pre_run'):
+            try:
+                custom.pre_run()
+            except InterruptedError:
+                return
+            except Exception as exc:
+                QMessageBox.critical(self, '安装准备失败', str(exc))
+                return
         self._install.set_destination(s['raw_disk'])
         self._stack.setCurrentWidget(self._install)
         self._install.on_step(0, INSTALL_STEPS[0][0])
 
-        # 在主线程调用 pre_run 钩子（如 custom.py 有定义），用于需要 GUI 交互的预处理
-        custom = _load_custom()
-        if hasattr(custom, 'pre_run'):
-            custom.pre_run()
+
 
         self._worker = InstallWorker(kwargs, custom)
         self._worker_thread = QThread()
@@ -1329,8 +1218,8 @@ class InstallerWindow(QMainWindow):
         )
         if reply == QMessageBox.StandardButton.Yes:
             if self._worker_thread and self._worker_thread.isRunning():
-                self._worker_thread.terminate()
-            self._stack.setCurrentWidget(self._welcome)
+                self._worker_thread.requestInterruption()
+                self._install.append_log("已请求取消，当前安装阶段结束后将停止。")
 
     def _on_finished(self, success: bool, message: str) -> None:
         if self._worker_thread:
@@ -1340,6 +1229,8 @@ class InstallerWindow(QMainWindow):
         if success:
             self._install.on_step(len(INSTALL_STEPS) - 1, '安装完成')
             self._install._progress.setValue(100)
+            if message:
+                QMessageBox.warning(self, '安装完成，有项目需要检查', message)
             self._stack.setCurrentWidget(self._done)
         else:
             QMessageBox.critical(

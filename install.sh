@@ -55,14 +55,15 @@ _network_check() {
 _network_check
 
 REPO_URL="https://github.com/ElvaraOS-Team/ElvaraInstaller.git"
-BRANCH="dev_cusotm"
-TAR_URL="https://github.com/ElvaraOS-Team/ElvaraInstaller/archive/refs/heads/${BRANCH}.tar.gz"
+BRANCH="dev_custom"
 
 # 检查必要工具，缺失则通过 pacman 安装
 _missing=""
-for _cmd in python3 git curl tar; do
+for _cmd in python3 git; do
     if ! command -v "$_cmd" &> /dev/null; then
-        _missing="$_missing $_cmd"
+        pkg=$_cmd
+        if [ "$pkg" = python3 ]; then pkg=python; fi
+        _missing="$_missing $pkg"
     fi
 done
 if [ -n "$_missing" ]; then
@@ -76,23 +77,11 @@ if [ -n "$_missing" ]; then
 fi
 
 TEMP_DIR=$(mktemp -d)
+trap 'rm -rf -- "$TEMP_DIR"' EXIT
 cd "$TEMP_DIR"
-if command -v git &> /dev/null; then
-    echo -e "${CYAN}Cloning repository with git...${NC}"
-    git clone --depth 1 -b "$BRANCH" "$REPO_URL" repo
-else
-    echo -e "${YELLOW}Git not found. Falling back to curl download...${NC}"
-    curl -L "$TAR_URL" -o repo.tar.gz
-    tar xzf repo.tar.gz
-    mv elvara-installer-* repo
-fi
-
+git clone --depth 1 --recurse-submodules --shallow-submodules -b "$BRANCH" "$REPO_URL" repo
 cd repo
 echo -e "${GREEN}Starting installer...${NC}"
 python3 main.py
 
-# 清理
 cd /
-rm -rf "$TEMP_DIR"
-
-echo -e "${GREEN}Done. You may reboot now.${NC}"

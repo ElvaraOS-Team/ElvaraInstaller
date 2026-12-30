@@ -1,10 +1,7 @@
 import subprocess
 import os
 import sys
-import pty
 import select
-import fcntl
-import termios
 import struct
 
 # packages.txt 和可执行文件同级的 custom/ 目录里
@@ -49,6 +46,9 @@ def _run(args: list, **kwargs) -> subprocess.CompletedProcess:
     """运行子进程，通过 pty 实时捕获 stdout/stderr（含 pacman/pacstrap 进度行）"""
     _log(f'$ {" ".join(str(a) for a in args)}')
 
+    import fcntl
+    import pty
+    import termios
     master_fd, slave_fd = pty.openpty()
     # 设置一个合理的终端窗口大小，让 pacman 启用进度条
     try:
@@ -188,21 +188,15 @@ def umount_all() -> None:
         _log('umount 失败，尝试 lazy umount...')
         if result.stderr:
             _log(result.stderr.strip())
-        subprocess.run(['sudo', 'umount', '-Rl', '/mnt'], capture_output=True)
+        if os.path.ismount("/mnt"):
+            subprocess.run(['sudo', 'umount', '-Rl', '/mnt'], check=True)
 
 
 def install_base(target: str) -> None:
-    default_packages = ['base', 'linux', 'linux-firmware', 'vim', 'sudo', 'grub',
-                        'efibootmgr', 'networkmanager']
-    try:
-        with open(CUSTOM_PACKAGES_PATH) as f:
-            pkgs = []
-            for line in f:
-                line = line.split('#')[0].strip()
-                pkgs.extend(line.split())
-            packages = pkgs if pkgs else default_packages
-    except Exception:
-        packages = default_packages
+    with open(CUSTOM_PACKAGES_PATH, encoding="utf8") as f:
+        packages = [pkg for line in f for pkg in line.partition("#")[0].split()]
+    if not packages:
+        raise ValueError("Empty custom/packages.txt")
 
     for attempt in range(1, 4):
         try:
@@ -259,20 +253,6 @@ def arch_chroot(mount_point: str, system: list[str], out: str = '', out_mode: st
         with open(out_path, out_mode) as f:
             f.write(result.stdout)
         return None
-
-
-def regenerate_initramfs(mount_point: str) -> bool:
-    """重建 initramfs，失败时返回 False 而非抛异常。
-    
-    pacstrap 安装后立即运行 mkinitcpio -P 可能因 preset 未就绪而失败，
-    但后续的 shorin-arch-setup (pacman -Syu) 会触发内核钩子自动重建。
-    """
-    try:
-        arch_chroot(mount_point, ['mkinitcpio', '-P'])
-        return True
-    except subprocess.CalledProcessError:
-        _log('mkinitcpio -P 暂不可用（preset 可能未就绪），后续步骤将自动重建')
-        return False
 
 
 def create_user(mount_point: str, username: str) -> None:

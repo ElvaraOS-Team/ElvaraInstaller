@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
 set -e
+[[ -s custom/shorin-arch-setup/resources/shorin-arch/shorin-arch.asc ]] || git submodule update --init --depth 1 -- custom/shorin-arch-setup
 
 if [ ! -d ./.venv ]; then
     python3 -m venv .venv
@@ -10,7 +11,7 @@ source ./.venv/bin/activate
 
 pyinstaller --onefile \
     --icon=elvara.png \
-    --exclude-module custom \
+    --hidden-import installer.shorin --exclude-module custom \
     --add-data "installer:installer" \
     main.py
 
