@@ -57,6 +57,31 @@ class Tests(unittest.TestCase):
         with self.assertRaises(FileNotFoundError):
             shorin.preflight(self.root, "kde")
 
+    def test_manual_efi_before_format(self):
+        from installer import disk
+        root = dict(type="part", name="sda2")
+        esp = dict(type="part", name="sda1", parttype="0xef", fstype="vfat")
+        data = {"blockdevices": [dict(type="disk", name="sda", children=[root, esp])]}
+        args = ("/dev/sda", "uefi", "/dev/sda2", "/dev/sda1", False, False)
+        with patch.object(disk, "get_disk_data", return_value=data), patch.object(disk, "_run") as run:
+            for bad in [dict(fstype="ext4"), dict(parttype="0x83"), dict(children=[{}])]:
+                with patch.dict(esp, bad), self.assertRaises(ValueError):
+                    disk.prepare(*args)
+            with patch.dict(root, parttype="0xEF"), self.assertRaises(ValueError):
+                disk.prepare(*args)
+            run.assert_not_called()
+            self.assertEqual(disk.prepare(*args), args[2:4])
+
+    def test_mirrors_keep_fallback(self):
+        path = self.root / "mirrorlist"
+        path.write_text("Server = https://backup/$repo/os/$arch")
+        system.configure_mirrors(path)
+        system.configure_mirrors(path)
+        lines = path.read_text().splitlines()
+        self.assertIn("ustc", lines[0])
+        self.assertIn("backup", lines[-1])
+        self.assertEqual(len(lines), len(set(lines)))
+
     def test_busy_disk(self):
         from installer import disk
         data = {"blockdevices": [{"type": "disk", "name": "sda", "children": [

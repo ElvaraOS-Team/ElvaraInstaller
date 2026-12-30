@@ -58,7 +58,7 @@ def mount_disk(root: str, efi: str | None) -> None:
 
 
 def create_filesystem(target: str, fs_type: str = 'ext4') -> None:
-    args = ['sudo', f'mkfs.{fs_type}']
+    args = ['sudo', 'mkfs.vfat' if fs_type == 'fat' else f'mkfs.{fs_type}']
     if fs_type == 'fat':
         args.append('-F32')
     args.append(target)
@@ -131,10 +131,16 @@ def prepare(device, mode, root, esp, wipe, add, size=None):
     if not (wipe or add):
         if root not in parts or parts[root].get("mountpoint") or parts[root].get("children"):
             raise ValueError("Root partition missing or in use")
-        if parts[root].get("parttype") == "c12a7328-f81f-11d2-ba4b-00a0c93ec93b":
+        efi_types = {"c12a7328-f81f-11d2-ba4b-00a0c93ec93b", "0xef", "ef"}
+        if str(parts[root].get("parttype")).lower() in efi_types:
             raise ValueError("Cannot format an EFI partition as root")
-        if esp and (esp not in parts or parts[esp].get("mountpoint")):
-            raise ValueError("EFI partition missing or in use")
+        if mode != "boot":
+            partition = parts.get(esp)
+            if not partition or partition.get("mountpoint") or partition.get("children"):
+                raise ValueError("EFI partition missing or in use")
+            if (str(partition.get("parttype")).lower() not in efi_types
+                    or partition.get("fstype") != "vfat"):
+                raise ValueError("Choose a FAT EFI System Partition. Root was not formatted.")
     bios = mode == "boot"
     if not (wipe or add):
         if not root or root == esp or (not bios and not esp):

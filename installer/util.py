@@ -13,7 +13,6 @@ REQUIRED_TOOLS = {
     'pacstrap':     'arch-install-scripts',
     'genfstab':     'arch-install-scripts',
     'arch-chroot':  'arch-install-scripts',
-    'reflector':    'reflector',
     'chpasswd':     'shadow',
     'ping':         'iputils',
     'curl':         'curl',

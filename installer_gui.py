@@ -623,7 +623,7 @@ class SystemPage(QWidget):
 
         root.addLayout(form)
         root.addSpacing(8)
-        self._mirror_check = QCheckBox('配置国内镜像源（reflector）')
+        self._mirror_check = QCheckBox('配置国内镜像源')
         self._mirror_check.setChecked(True)
         root.addWidget(self._mirror_check)
         root.addStretch()
