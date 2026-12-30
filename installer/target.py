@@ -4,6 +4,7 @@ import re
 import shutil
 import subprocess
 import tempfile
+import time
 from contextlib import contextmanager
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
@@ -52,9 +53,29 @@ class Target:
         self.run("test", "-d", self.home)
         self.as_user("test", "-w", self.home)
 
+    def _download_retry(self, run, *args):
+        # Retry failed transfers only. Never relax package signature checks.
+        for attempt in range(1, 4):
+            try:
+                return run(*args)
+            except subprocess.CalledProcessError as exc:
+                lines = (exc.output or "").splitlines()
+                errors = [line for line in lines if any(marker in line.lower() for marker in (
+                    "operation too slow", "failed retrieving file", "failed to retrieve some files",
+                    "could not retrieve some files", "无法获取某些文件", "无法下载文件",
+                ))]
+                if not errors:
+                    raise
+                system._log(f"[{self.stage}] {errors[0]}")
+                if attempt == 3:
+                    raise
+                system.deprioritize_failed_mirrors(self.root, exc.output or "")
+                system._log(f"软件包下载失败，{attempt * 5} 秒后重试 ({attempt + 1}/3)")
+                time.sleep(attempt * 5)
+
     def packages(self, names):
         if names:
-            self.run("pacman", "-S", "--needed", "--noconfirm", *names)
+            self._download_retry(self.run, "pacman", "-S", "--needed", "--noconfirm", *names)
 
     def repositories(self):
         conf = self.root / "etc/pacman.conf"
@@ -65,8 +86,9 @@ class Target:
             text += ("\n[archlinuxcn]\nServer = https://mirrors.ustc.edu.cn/archlinuxcn/$arch\n"
                      "Server = https://repo.archlinuxcn.org/$arch\n")
         conf.write_text(text)
-        self.run("pacman", "-Syu", "--needed", "--noconfirm", "archlinuxcn-keyring")
+        self._download_retry(self.run, "pacman", "-Syu", "--needed", "--noconfirm", "archlinuxcn-keyring")
         self.packages(["yay", "paru"])
+        text = conf.read_text()
         if not re.search(r"^\[shorin-arch\]", text, re.M):
             key = "/var/lib/elvara/shorin-arch.asc"
             dest = self.root / key[1:]
@@ -86,7 +108,7 @@ class Target:
                 conf.write_text(text)
                 self.warn("Shorin repository unavailable. Falling back to AUR.")
                 self.run("pacman", "-Sy", "--noconfirm")
-        self.run("pacman", "-Su", "--noconfirm")
+        self._download_retry(self.run, "pacman", "-Su", "--noconfirm")
 
     @contextmanager
     def build_access(self):
@@ -112,8 +134,8 @@ class Target:
         names = list(dict.fromkeys(packages.split()))
         if not names:
             return
-        self.as_user("yay", "-S", "--needed", "--noconfirm", "--answerdiff=None",
-                     "--answerclean=None", *names)
+        self._download_retry(self.as_user, "yay", "-S", "--needed", "--noconfirm", "--answerdiff=None",
+                             "--answerclean=None", *names)
         self.run("pacman", "-T", *names)
 
     def drivers(self):

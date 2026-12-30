@@ -962,7 +962,6 @@ class NetworkCheckDialog(QDialog):
         checks = [
             ('ping',     '网络连接'),
             ('github',   'GitHub 访问'),
-            ('raw',      'raw.githubusercontent.com 访问'),
         ]
         for key, label in checks:
             row = QHBoxLayout()
@@ -1050,22 +1049,7 @@ class NetworkCheckDialog(QDialog):
         self._set_status('github', github_ok)
         QApplication.processEvents()
 
-        # 3. raw.githubusercontent
-        raw_ok = False
-        try:
-            r = subprocess.run(
-                ['curl', '-s', '--connect-timeout', '5', '-o', '/dev/null', '-w', '%{http_code}',
-                 'https://raw.githubusercontent.com'],
-                capture_output=True, text=True, timeout=7,
-            )
-            raw_ok = r.stdout.strip() == '200'
-        except Exception:
-            pass
-        self._set_status('raw', raw_ok)
-        QApplication.processEvents()
-
-        all_ok = ping_ok and github_ok and raw_ok
-        self._show_buttons(all_ok=all_ok)
+        self._show_buttons(all_ok=github_ok)
 
     def _show_buttons(self, all_ok: bool = False, no_continue: bool = False):
         self._retry_btn.setVisible(True)
@@ -1075,8 +1059,8 @@ class NetworkCheckDialog(QDialog):
             self._continue_btn.setVisible(False)
         else:
             self._continue_btn.setVisible(True)
-            self._continue_btn.setEnabled(all_ok)
-            self._continue_btn.setText('继续安装' if all_ok else '忽略警告，继续安装')
+            self._continue_btn.setEnabled(True)
+            self._continue_btn.setText('继续安装' if all_ok else '仍然继续')
 
 
 class InstallerWindow(QMainWindow):

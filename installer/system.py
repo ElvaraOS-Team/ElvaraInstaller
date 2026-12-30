@@ -1,3 +1,4 @@
+from collections import deque
 import subprocess
 import os
 import sys
@@ -71,6 +72,7 @@ def _run(args: list, **kwargs) -> subprocess.CompletedProcess:
     )
     os.close(slave_fd)
 
+    tail = deque(maxlen=50)
     buf = b''
     while True:
         try:
@@ -95,6 +97,7 @@ def _run(args: list, **kwargs) -> subprocess.CompletedProcess:
                         clean = _ANSI_ESCAPE.sub(b'', raw_line)
                         line = clean.decode('utf-8', errors='replace').strip()
                         if line:
+                            tail.append(line)
                             _log(line)
                         break
                 else:
@@ -111,12 +114,50 @@ def _run(args: list, **kwargs) -> subprocess.CompletedProcess:
         clean = _ANSI_ESCAPE.sub(b'', buf)
         line = clean.decode('utf-8', errors='replace').strip()
         if line:
+            tail.append(line)
             _log(line)
 
     process.wait()
     if process.returncode != 0:
-        raise subprocess.CalledProcessError(process.returncode, args)
+        raise subprocess.CalledProcessError(process.returncode, args, output="\n".join(tail))
     return process
+
+
+def deprioritize_failed_mirrors(root, output):
+    """Move timed-out HTTPS servers behind alternatives in the same repository."""
+    from pathlib import Path
+    hosts = set()
+    for line in output.splitlines():
+        if _re.search(r'operation too slow|timed out|failed retrieving file|无法从', line, _re.I):
+            hosts.update(_re.findall(r'[a-z0-9-]+(?:\.[a-z0-9-]+)+', line.lower()))
+    if not hosts:
+        return
+    for rel in ("etc/pacman.d/mirrorlist", "etc/pacman.conf"):
+        path = Path(root) / rel
+        if not path.is_file() or path.is_symlink():
+            continue
+        lines = path.read_text(encoding="utf8").splitlines()
+        groups = {}
+        section = ""
+        for i, line in enumerate(lines):
+            if line.strip().startswith("["):
+                section = line.strip()
+            if rel.endswith(".conf") and section != "[archlinuxcn]":
+                continue
+            match = _re.match(r"\s*Server\s*=\s*https://([^/:]+)", line)
+            if match:
+                groups.setdefault(section, []).append((i, match[1].lower()))
+        changed = False
+        for servers in groups.values():
+            ordered = sorted(servers, key=lambda pair: pair[1] in hosts)
+            if ordered != servers:
+                values = [lines[i] for i, _ in ordered]
+                for (i, _), value in zip(servers, values):
+                    lines[i] = value
+                changed = True
+                _log(f"{rel}: next mirror {ordered[0][1]}")
+        if changed:
+            path.write_text("\n".join(lines) + "\n", encoding="utf8")
 
 
 def configure_mirrors(path="/etc/pacman.d/mirrorlist"):
@@ -174,8 +215,9 @@ def install_base(target: str) -> None:
         try:
             _run(['sudo', 'pacstrap', '-K', target] + packages)
             return
-        except subprocess.CalledProcessError:
+        except subprocess.CalledProcessError as exc:
             if attempt < 3:
+                deprioritize_failed_mirrors("/", exc.output or "")
                 _log(f'pacstrap 第 {attempt} 次失败，10秒后重试...')
                 import time
                 time.sleep(10)

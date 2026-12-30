@@ -84,22 +84,20 @@ def check_network(allow_skip: bool = False) -> bool:
 
     print('Checking GitHub connectivity...')
     github_ok = _check_url('https://github.com')
-    raw_ok = _check_url('https://raw.githubusercontent.com')
 
-    if not github_ok or not raw_ok:
+    if not github_ok:
         print(f'  GitHub: {"reachable" if github_ok else "UNREACHABLE"}')
-        print(f'  raw.githubusercontent.com: {"reachable" if raw_ok else "UNREACHABLE"}')
 
         if allow_skip:
-            ans = input('Some sites are unreachable. Continue anyway? (y/N) ').strip().lower()
+            ans = input('GitHub is unreachable. Continue anyway? (y/N) ').strip().lower()
             if ans != 'y':
                 print('Installation cancelled.')
                 sys.exit(1)
             return False
         else:
-            print('Warning: Some sites unreachable. Installation may fail.', file=sys.stderr)
+            print('Warning: GitHub unreachable. Installation may fail.', file=sys.stderr)
     else:
-        print('GitHub and raw.githubusercontent.com are reachable.')
+        print('GitHub is reachable.')
 
     return True
 

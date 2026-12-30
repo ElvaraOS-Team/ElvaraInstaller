@@ -31,18 +31,12 @@ _network_check() {
 
     echo -e "${CYAN}Checking GitHub connectivity...${NC}"
     GITHUB_OK=false
-    RAW_OK=false
     if curl -s --connect-timeout 5 -o /dev/null -w "%{http_code}" "https://github.com" | grep -q 200; then
         GITHUB_OK=true
     fi
-    if curl -s --connect-timeout 5 -o /dev/null -w "%{http_code}" "https://raw.githubusercontent.com" | grep -q 200; then
-        RAW_OK=true
-    fi
-
-    if [ "$GITHUB_OK" = false ] || [ "$RAW_OK" = false ]; then
-        echo -e "${YELLOW}Warning: GitHub or raw.githubusercontent.com is unreachable.${NC}"
+    if [ "$GITHUB_OK" = false ]; then
+        echo -e "${YELLOW}Warning: GitHub is unreachable.${NC}"
         echo -e "${YELLOW}  GitHub: $([ "$GITHUB_OK" = true ] && echo 'reachable' || echo 'unreachable')${NC}"
-        echo -e "${YELLOW}  raw.githubusercontent.com: $([ "$RAW_OK" = true ] && echo 'reachable' || echo 'unreachable')${NC}"
         echo -n -e "${YELLOW}Continue installation anyway? (y/N) ${NC}"
         read -r ans
         if [ "$ans" != "y" ] && [ "$ans" != "Y" ]; then
